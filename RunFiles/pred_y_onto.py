@@ -253,8 +253,9 @@ for alg in list(alg_matches_SM.keys()):
                             sug_seqs[matcher], alg_seqs[matcher],
                             new_conf_seqs[('deep ' + alg, matcher)], pred_seqs[('deep ' + alg, matcher)],
                             acc_seqs[matcher]):
-                    df.loc[row_i] = np.array(
-                        ['deep ' + alg, matcher, corr, conf, time, con, sug, alg_val, pred_conf, pred, real])
+                    df.loc[row_i] = [
+                        'deep ' + alg, matcher, corr, conf, time, con, sug, alg_val, pred_conf, pred, real
+                    ]
                     row_i += 1
                 for clf_name, clf in classifiers:
                     Y_hat = clf.predict(X)
@@ -271,9 +272,10 @@ for alg in list(alg_matches_SM.keys()):
                                 new_conf_seqs[(clf_name + ' ' + alg, matcher)],
                                 pred_seqs[(clf_name + ' ' + alg, matcher)],
                                 acc_seqs[matcher]):
-                        df.loc[row_i] = np.array(
-                            [clf_name + ' ' + alg, matcher, corr, conf, time, con, sug, alg_val,
-                             pred_conf, pred, real])
+                        df.loc[row_i] = [
+                            clf_name + ' ' + alg, matcher, corr, conf, time, con, sug, alg_val,
+                            pred_conf, pred, real
+                        ]
                         row_i += 1
 st = datetime.datetime.fromtimestamp(ts).strftime('%d_%m_%Y_%H_%M')
 df.to_csv('res/y_raw_' + st + '.csv')

@@ -10,6 +10,8 @@ import torch.optim as optim
 from Nets.LSTM_P import LSTM_P
 from Nets.LSTM_F import LSTM_F
 import numpy as np
+from sklearn.base import clone
+
 
 os.environ["CUDA_VISIBLE_DEVICES"] = "0,1"
 print('Number of available GPUs:', torch.cuda.device_count())
@@ -51,6 +53,14 @@ def build_feature_seq(seqs, is_multi_algs=False):
     else:
         return zip(*seqs)
 
+def to_scalar(x):
+    if hasattr(x, "detach"):
+        x = x.detach().cpu().numpy()
+    if hasattr(x, "item") and getattr(x, "shape", ()) == ():
+        return float(x.item())
+    if isinstance(x, (list, tuple, np.ndarray)) and len(x) == 1:
+        return float(x[0])
+    return float(x)
 
 # def create_participants_groups():
 #     sugs = {'with':[], 'without':[], 'ones':[]}
@@ -128,7 +138,7 @@ matcher_count = 1
 matcher_number = len(matchers) + 1
 df = pd.DataFrame(columns=['alg', 'matcher', 'correspondence', 'conf', 'time', 'con', 'sug', 'alg_val',
                            'P_hat', 'P', 'F_hat', 'F'])
-kfold = KFold(folds, True, 1)
+kfold = KFold(n_splits=folds, shuffle=True, random_state=1)
 row_i = 1
 for matcher in matchers:
     matcher_count += 1
@@ -194,9 +204,17 @@ for alg in list(alg_matches.keys()):
                 loss_f = mse2(F_hat, F)  # new
                 loss_f.backward()  # new
                 optimizer_f.step()
-                for reg_name, regP, regF in regressors:
-                    regP.fit(X=X, y=P)
-                    regF.fit(X=X, y=F)
+                for reg in regressors:
+                    # Allow both (name, model) and (name, modelP, modelF)
+                    if len(reg) == 3:
+                        reg_name, regP, regF = reg
+                    elif len(reg) == 2:
+                        reg_name, reg_model = reg
+                        regP = reg_model
+                        regF = reg_model
+                    else:
+                        raise ValueError(f"Unexpected regressor tuple format: {reg}")
+
         with torch.no_grad():
             for matcher in test:
                 consensus_seqs[matcher] = bulid_consensus_seq(consensus, match_seqs[matcher])
@@ -220,29 +238,58 @@ for alg in list(alg_matches.keys()):
                             sug_seqs[matcher], alg_seqs[matcher],
                             P_pred_seqs[('deep ' + alg, matcher)], P_seqs[matcher],
                             F_pred_seqs[('deep ' + alg, matcher)], F_seqs[matcher]):
-                    df.loc[row_i] = np.array(
-                        ['deep ' + alg, matcher, corr, conf, time, con, sug, alg_val, P_hat, P,
-                         F_hat, F])
+                    P_hat_s = to_scalar(P_hat)
+                    F_hat_s = to_scalar(F_hat)
+                    P_s     = to_scalar(P)
+                    F_s     = to_scalar(F)
+
+                    df.loc[row_i] = [
+                        'deep ' + alg, matcher, corr, conf, time, con, sug, alg_val,
+                        P_hat_s, P_s, F_hat_s, F_s
+                    ]
                     row_i += 1
-                for reg_name, regP, regF in regressors:
-                    P_hat = regP.predict(X)
-                    F_hat = regF.predict(X)
+                X_np = X.detach().cpu().numpy()
+                P_np = np.asarray(P_seqs[matcher]).reshape(-1)
+                F_np = np.asarray(F_seqs[matcher]).reshape(-1)
+
+                for reg in regressors:
+                    # support (name, model) or (name, modelP, modelF)
+                    if len(reg) == 3:
+                        reg_name, baseP, baseF = reg
+                        regP = clone(baseP)
+                        regF = clone(baseF)
+                    elif len(reg) == 2:
+                        reg_name, base = reg
+                        regP = clone(base)
+                        regF = clone(base)
+                    else:
+                        raise ValueError(f"Unexpected regressor tuple format: {reg}")
+
+                    regP.fit(X_np, P_np)
+                    regF.fit(X_np, F_np)
+
+                    P_hat = regP.predict(X_np)
+                    F_hat = regF.predict(X_np)
+
                     P_pred_seqs[(reg_name + ' ' + alg, matcher)] = P_hat
                     F_pred_seqs[(reg_name + ' ' + alg, matcher)] = F_hat
-                    for corr, conf, time, con, sug, alg_val, p_hat, p, f_hat, f in \
-                            zip(match_seqs[matcher],
-                                conf_seqs[matcher],
-                                time_seqs[matcher],
-                                consensus_seqs[matcher],
-                                sug_seqs[matcher],
-                                alg_seqs[matcher],
-                                P_pred_seqs[(reg_name + ' ' + alg, matcher)],
-                                P_seqs[matcher],
-                                F_pred_seqs[(reg_name + ' ' + alg, matcher)],
-                                F_seqs[matcher]):
-                        df.loc[row_i] = np.array(
-                            [reg_name + ' ' + alg, matcher, corr, conf, time, con, sug, alg_val,
-                             p_hat, p, f_hat, f])
+
+                    for corr, conf, time, con, sug, alg_val, p_hat, p, f_hat, f in zip(
+                        match_seqs[matcher],
+                        conf_seqs[matcher],
+                        time_seqs[matcher],
+                        consensus_seqs[matcher],
+                        sug_seqs[matcher],
+                        alg_seqs[matcher],
+                        P_pred_seqs[(reg_name + ' ' + alg, matcher)],
+                        P_seqs[matcher],
+                        F_pred_seqs[(reg_name + ' ' + alg, matcher)],
+                        F_seqs[matcher],
+                    ):
+                        df.loc[row_i] = [
+                            reg_name + ' ' + alg, matcher, corr, conf, time, con, sug, alg_val,
+                            to_scalar(p_hat), to_scalar(p), to_scalar(f_hat), to_scalar(f)
+                        ]
                         row_i += 1
 st = datetime.datetime.fromtimestamp(ts).strftime('%d_%m_%Y_%H_%M')
 df.to_csv('res/eval_no_conf_raw_' + st + '.csv')

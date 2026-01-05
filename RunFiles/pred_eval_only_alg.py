@@ -128,7 +128,7 @@ matcher_count = 1
 matcher_number = len(matchers) + 1
 df = pd.DataFrame(columns=['alg', 'matcher', 'correspondence', 'conf', 'time', 'con', 'sug', 'alg_val',
                            'P_hat', 'P', 'F_hat', 'F'])
-kfold = KFold(folds, True, 1)
+kfold = KFold(n_splits=folds, shuffle=True, random_state=1)
 row_i = 1
 for matcher in matchers:
     matcher_count += 1
@@ -152,9 +152,7 @@ matches_train = {}
 for alg in list(alg_matches.keys()):
     print('Staring', alg, 'Experiment')
     sys.stdout.flush()
-    if alg == 'all':
-        seq_len = 11
-    seq_len = 1
+    seq_len = 11 if alg == 'all' else 1
     model_p = LSTM_P(seq_len, HIDDEN_DIM, target_len, device)
     model_f = LSTM_F(seq_len, HIDDEN_DIM, target_len, device)
     mse1 = nn.MSELoss()
@@ -190,9 +188,16 @@ for alg in list(alg_matches.keys()):
                 loss_f = mse2(F_hat, F)  # new
                 loss_f.backward()  # new
                 optimizer_f.step()
-                for reg_name, regP, regF in regressors:
-                    regP.fit(X=X, y=P)
-                    regF.fit(X=X, y=F)
+                for reg_item in regressors:
+                    if len(reg_item) == 3:
+                        reg_name, regP, regF = reg_item
+                    else:
+                        reg_name, regP = reg_item
+                        regF = regP
+                    P_1d = P.view(-1)
+                    F_1d = F.view(-1)
+                    regP.fit(X=X, y=P_1d)
+                    regF.fit(X=X, y=F_1d)
         with torch.no_grad():
             for matcher in test:
                 consensus_seqs[matcher] = bulid_consensus_seq(consensus, match_seqs[matcher])
@@ -204,19 +209,27 @@ for alg in list(alg_matches.keys()):
                 F = torch.tensor(list(F_seqs[matcher]), dtype=torch.float)  # new
                 P_hat = model_p(X_p)
                 F_hat = model_f(X_f)
-                P_pred_seqs[('deep ' + alg, matcher)] = torch.tensor(P_hat, dtype=torch.float).tolist()
-                F_pred_seqs[('deep ' + alg, matcher)] = torch.tensor(F_hat, dtype=torch.float).tolist()
+                P_pred_seqs[('deep ' + alg, matcher)] = P_hat.detach().cpu().view(-1).tolist()
+                F_pred_seqs[('deep ' + alg, matcher)] = F_hat.detach().cpu().view(-1).tolist()
                 for corr, conf, time, con, sug, alg_val, P_hat, P, F_hat, F in \
                         zip(match_seqs[matcher], conf_seqs[matcher],
                             time_seqs[matcher], consensus_seqs[matcher],
                             sug_seqs[matcher], alg_seqs[matcher],
                             P_pred_seqs[('deep ' + alg, matcher)], P_seqs[matcher],
                             F_pred_seqs[('deep ' + alg, matcher)], F_seqs[matcher]):
-                    df.loc[row_i] = np.array(
-                        ['deep ' + alg, matcher, corr, conf, time, con, sug, alg_val, P_hat, P,
-                         F_hat, F])
+                    p_hat_s = float(P_hat[0]) if isinstance(P_hat, list) else float(P_hat)
+                    f_hat_s = float(F_hat[0]) if isinstance(F_hat, list) else float(F_hat)
+                    p_s = float(P)
+                    f_s = float(F)
+                    df.loc[row_i] = ['deep ' + alg, matcher, corr, conf, time, con, sug, alg_val,
+                                    p_hat_s, p_s, f_hat_s, f_s]
                     row_i += 1
-                for reg_name, regP, regF in regressors:
+                for reg_item in regressors:
+                    if len(reg_item) == 3:
+                        reg_name, regP, regF = reg_item
+                    else:
+                        reg_name, regP = reg_item
+                        regF = regP
                     P_hat = regP.predict(X)
                     F_hat = regF.predict(X)
                     P_pred_seqs[(reg_name + ' ' + alg, matcher)] = P_hat
@@ -232,9 +245,12 @@ for alg in list(alg_matches.keys()):
                                 P_seqs[matcher],
                                 F_pred_seqs[(reg_name + ' ' + alg, matcher)],
                                 F_seqs[matcher]):
-                        df.loc[row_i] = np.array(
-                            [reg_name + ' ' + alg, matcher, corr, conf, time, con, sug, alg_val,
-                             p_hat, p, f_hat, f])
+                        p_hat_s = float(np.asarray(p_hat).reshape(-1)[0])
+                        f_hat_s = float(np.asarray(f_hat).reshape(-1)[0])
+                        p_s = float(p)
+                        f_s = float(f)
+                        df.loc[row_i] = [reg_name + ' ' + alg, matcher, corr, conf, time, con, sug, alg_val,
+                             p_hat, p, f_hat, f]
                         row_i += 1
 st = datetime.datetime.fromtimestamp(ts).strftime('%d_%m_%Y_%H_%M')
 df.to_csv('res/eval_only_alg_raw_' + st + '.csv')

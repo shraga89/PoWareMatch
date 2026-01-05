@@ -128,7 +128,7 @@ matcher_count = 1
 matcher_number = len(matchers) + 1
 df = pd.DataFrame(columns=['alg', 'matcher', 'correspondence', 'conf', 'time', 'con', 'sug', 'alg_val',
                            'pred_conf', 'pred', 'real'])
-kfold = KFold(folds, True, 1)
+kfold = KFold(n_splits=folds, shuffle=True, random_state=1)
 row_i = 1
 for matcher in matchers:
     matcher_count += 1
@@ -199,8 +199,9 @@ for alg in list(alg_matches.keys())[:1]:
                             sug_seqs[matcher], alg_seqs[matcher],
                             new_conf_seqs[('deep ' + alg, matcher)], pred_seqs[('deep ' + alg, matcher)],
                             acc_seqs[matcher]):
-                    df.loc[row_i] = np.array(
-                        ['deep ' + alg, matcher, corr, conf, time, con, sug, alg_val, pred_conf, pred, real])
+                    df.loc[row_i] = [
+                        'deep ' + alg, matcher, corr, conf, time, con, sug, alg_val, pred_conf, pred, real
+                    ]
                     row_i += 1
                 for clf_name, clf in classifiers:
                     Y_hat = clf.predict(X)
@@ -217,11 +218,12 @@ for alg in list(alg_matches.keys())[:1]:
                                 new_conf_seqs[(clf_name + ' ' + alg, matcher)],
                                 pred_seqs[(clf_name + ' ' + alg, matcher)],
                                 acc_seqs[matcher]):
-                        df.loc[row_i] = np.array(
-                            [clf_name + ' ' + alg, matcher, corr, conf, time, con, sug, alg_val,
-                             pred_conf, pred, real])
+                        df.loc[row_i] = [
+                            clf_name + ' ' + alg, matcher, corr, conf, time, con, sug, alg_val,
+                            pred_conf, pred, real
+                        ]
                         row_i += 1
-st = datetime.datetime.fromtimestamp(ts).strftime('%d_%m_%Y_%H_%M')
+                        st = datetime.datetime.fromtimestamp(ts).strftime('%d_%m_%Y_%H_%M')
 df.to_csv('res/y_only_biases_raw_' + st + '.csv')
 
 # matchers = df['matcher'].unique().tolist()
