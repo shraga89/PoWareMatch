@@ -50,6 +50,25 @@ def build_feature_seq(seqs, is_multi_algs=False):
         return out
     else:
         return zip(*seqs)
+    
+def to_scalar(x):
+    # torch tensor -> python/numpy
+    if hasattr(x, "detach"):
+        x = x.detach().cpu().numpy()
+
+    # numpy scalar
+    if hasattr(x, "shape") and x.shape == ():
+        return float(x.item())
+
+    # list/tuple/np array cases
+    if isinstance(x, (list, tuple, np.ndarray)):
+        if len(x) == 1:
+            return float(x[0])
+        # if it's longer than 1, don't guess — keep it as-is
+        return x
+
+    return float(x)
+
 
 
 # def create_participants_groups():
@@ -128,7 +147,7 @@ matcher_count = 1
 matcher_number = len(matchers) + 1
 df = pd.DataFrame(columns=['alg', 'matcher', 'correspondence', 'conf', 'time', 'con', 'sug', 'alg_val',
                            'pred_conf', 'pred', 'real'])
-kfold = KFold(folds, True, 1)
+kfold = KFold(n_splits=folds, shuffle=True, random_state=1)
 row_i = 1
 for matcher in matchers:
     matcher_count += 1
@@ -154,7 +173,8 @@ for alg in list(alg_matches.keys()):
     sys.stdout.flush()
     if alg == 'all':
         seq_len = 11
-    seq_len = 1
+    else:
+        seq_len = 1
     model_y = LSTM_Y(seq_len, HIDDEN_DIM, target_len, device)
     crossEntropy = nn.NLLLoss()
     optimizer_y = optim.SGD(model_y.parameters(), lr=0.1)
@@ -197,8 +217,12 @@ for alg in list(alg_matches.keys()):
                             sug_seqs[matcher], alg_seqs[matcher],
                             new_conf_seqs[('deep ' + alg, matcher)], pred_seqs[('deep ' + alg, matcher)],
                             acc_seqs[matcher]):
-                    df.loc[row_i] = np.array(
-                        ['deep ' + alg, matcher, corr, conf, time, con, sug, alg_val, pred_conf, pred, real])
+                    df.loc[row_i] = [
+                        'deep ' + alg, matcher, corr,
+                        to_scalar(conf), to_scalar(time), to_scalar(con), to_scalar(sug),
+                        alg_val,
+                        to_scalar(pred_conf), to_scalar(pred), to_scalar(real)
+                    ]
                     row_i += 1
                 for clf_name, clf in classifiers:
                     Y_hat = clf.predict(X)
@@ -215,9 +239,12 @@ for alg in list(alg_matches.keys()):
                                 new_conf_seqs[(clf_name + ' ' + alg, matcher)],
                                 pred_seqs[(clf_name + ' ' + alg, matcher)],
                                 acc_seqs[matcher]):
-                        df.loc[row_i] = np.array(
-                            [clf_name + ' ' + alg, matcher, corr, conf, time, con, sug, alg_val,
-                             pred_conf, pred, real])
+                        df.loc[row_i] = [
+                            clf_name + ' ' + alg, matcher, corr,
+                            to_scalar(conf), to_scalar(time), to_scalar(con), to_scalar(sug),
+                            alg_val,
+                            to_scalar(pred_conf), to_scalar(pred), to_scalar(real)
+                        ]
                         row_i += 1
 st = datetime.datetime.fromtimestamp(ts).strftime('%d_%m_%Y_%H_%M')
 df.to_csv('res/y_only_alg_raw_' + st + '.csv')

@@ -1,4 +1,5 @@
 from os import listdir, path
+import os 
 from sklearn.model_selection import KFold
 import pandas as pd
 import time, datetime, sys
@@ -10,6 +11,10 @@ import torch.optim as optim
 # from LSTM import LSTMNet
 from Nets.LSTM_Y import LSTM_Y
 import numpy as np
+from RunFiles import config as conf  
+from RunFiles.config import *        
+
+
 
 os.environ["CUDA_VISIBLE_DEVICES"] = "0,1"
 print('Number of available GPUs:', torch.cuda.device_count())
@@ -92,6 +97,12 @@ def algs_seq(match_seq, alg_matches, alg='all'):
             alg_seq += [sims, ]
     return alg_seq
 
+# --- DEBUG BLOCK ---
+print("DEBUG: cwd =", os.getcwd())
+print("DEBUG: conf.dir =", conf.dir)
+print("DEBUG: full ExperimentData path =",
+      os.path.abspath(os.path.join(conf.dir, "ExperimentData")))
+# --- END DEBUG BLOCK ---
 
 matchers_full = listdir(str(dir + 'ExperimentData/'))
 matchers = []
@@ -128,7 +139,7 @@ matcher_count = 1
 matcher_number = len(matchers) + 1
 df = pd.DataFrame(columns=['alg', 'matcher', 'correspondence', 'conf', 'time', 'con', 'sug', 'alg_val',
                            'pred_conf', 'pred', 'real'])
-kfold = KFold(folds, True, 1)
+kfold = KFold(n_splits=folds, shuffle=True, random_state=1)
 row_i = 1
 for matcher in matchers:
     matcher_count += 1
@@ -206,8 +217,20 @@ for alg in list(alg_matches.keys()):
                             sug_seqs[matcher], alg_seqs[matcher],
                             new_conf_seqs[('deep ' + alg, matcher)], pred_seqs[('deep ' + alg, matcher)],
                             acc_seqs[matcher]):
-                    df.loc[row_i] = np.array(
-                        ['deep ' + alg, matcher, corr, conf, time, con, sug, alg_val, pred_conf, pred, real])
+                    df.loc[row_i] = [
+                        'deep ' + alg,
+                        matcher,
+                        str(corr),              # corr is likely a tuple -> store as string
+                        float(conf),
+                        float(time),
+                        float(con),
+                        float(sug),
+                        float(alg_val),
+                        float(pred_conf),
+                        float(pred),
+                        float(real),
+                    ]
+
                     row_i += 1
                 for clf_name, clf in classifiers:
                     Y_hat = clf.predict(X)
@@ -224,12 +247,34 @@ for alg in list(alg_matches.keys()):
                                 new_conf_seqs[(clf_name + ' ' + alg, matcher)],
                                 pred_seqs[(clf_name + ' ' + alg, matcher)],
                                 acc_seqs[matcher]):
-                        df.loc[row_i] = np.array(
-                            [clf_name + ' ' + alg, matcher, corr, conf, time, con, sug, alg_val,
-                             pred_conf, pred, real])
+                        df.loc[row_i] = [
+                            clf_name + ' ' + alg,
+                            matcher,
+                            str(corr),           
+                            float(conf),
+                            float(time),
+                            float(con),
+                            float(sug),
+                            float(alg_val),
+                            float(pred_conf),
+                            float(pred),
+                            float(real),
+                        ]
                         row_i += 1
 st = datetime.datetime.fromtimestamp(ts).strftime('%d_%m_%Y_%H_%M')
-df.to_csv('res/y_raw_' + st + '.csv')
+
+# --- save results safely, regardless of cwd ---
+script_dir = os.path.dirname(os.path.abspath(__file__))        # .../PoWareMatch/RunFiles
+root_dir = os.path.dirname(script_dir)                         # .../PoWareMatch
+res_dir = os.path.join(root_dir, "res")                        # .../PoWareMatch/res
+
+os.makedirs(res_dir, exist_ok=True)
+
+out_path = os.path.join(res_dir, f"y_raw_{st}.csv")
+print("Saving results to:", out_path)
+df.to_csv(out_path, index=False)
+# --- end save block ---
+
 
 # matchers = df['matcher'].unique().tolist()
 # algs = df['alg'].unique().tolist()

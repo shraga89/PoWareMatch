@@ -13,7 +13,19 @@ import os
 
 
 
-dir = '../'
+# dir = '../'
+# Directory of this file: .../PoWareMatch/RunFiles
+_THIS_DIR = os.path.dirname(os.path.abspath(__file__))
+
+# Repository root: one level up
+ROOT_DIR = os.path.dirname(_THIS_DIR)
+
+# Data root: .../PoWareMatch/DataFiles
+DATA_DIR = os.path.join(ROOT_DIR, "DataFiles")
+
+# For backward compatibility with existing code:
+# other scripts expect a variable named `dir` that ends with a slash.
+dir = DATA_DIR + os.sep
 epochs = 10
 # epochs = 1
 # testset_size = 2

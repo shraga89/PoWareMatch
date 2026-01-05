@@ -128,7 +128,7 @@ matcher_count = 1
 matcher_number = len(matchers) + 1
 df = pd.DataFrame(columns=['alg', 'matcher', 'correspondence', 'conf', 'time', 'con', 'sug', 'alg_val',
                            'P_hat', 'P', 'F_hat', 'F'])
-kfold = KFold(folds, True, 1)
+kfold = KFold(n_splits=folds, shuffle=True, random_state=1)
 row_i = 1
 for matcher in matchers:
     matcher_count += 1
@@ -194,7 +194,16 @@ for alg in list(alg_matches.keys()):
                 loss_f = mse2(F_hat, F)  # new
                 loss_f.backward()  # new
                 optimizer_f.step()
-                for reg_name, regP, regF in regressors:
+                for reg in regressors:
+                    # Allow both (name, model) and (name, modelP, modelF)
+                    if len(reg) == 3:
+                        reg_name, regP, regF = reg
+                    elif len(reg) == 2:
+                        reg_name, reg_model = reg
+                        regP = reg_model
+                        regF = reg_model
+                    else:
+                        raise ValueError(f"Unexpected regressor tuple format: {reg}")
                     regP.fit(X=X, y=P)
                     regF.fit(X=X, y=F)
         with torch.no_grad():
@@ -221,15 +230,41 @@ for alg in list(alg_matches.keys()):
                             sug_seqs[matcher], alg_seqs[matcher],
                             P_pred_seqs[('deep ' + alg, matcher)], P_seqs[matcher],
                             F_pred_seqs[('deep ' + alg, matcher)], F_seqs[matcher]):
-                    df.loc[row_i] = np.array(
-                        ['deep ' + alg, matcher, corr, conf, time, con, sug, alg_val, P_hat, P,
-                         F_hat, F])
+                    # print('deep ' + alg, matcher, corr, conf, time, con, sug, alg_val,
+                    #       P_hat, P, F_hat, F)
+                    df.loc[row_i] = [
+                        'deep ' + alg,
+                        matcher,
+                        str(corr),          # tuple → string to avoid sequence-in-cell issues
+                        float(conf),
+                        float(time),
+                        float(con),
+                        float(sug),
+                        float(alg_val),
+                        float(P_hat[0]),
+                        float(P),
+                        float(F_hat[0]),
+                        float(F),
+                    ]
+
                     row_i += 1
-                for reg_name, regP, regF in regressors:
+                for reg in regressors:
+                    # Allow both (name, model) and (name, modelP, modelF)
+                    if len(reg) == 3:
+                        reg_name, regP, regF = reg
+                    elif len(reg) == 2:
+                        reg_name, reg_model = reg
+                        regP = reg_model
+                        regF = reg_model
+                    else:
+                        raise ValueError(f"Unexpected regressor tuple format: {reg}")
+
                     P_hat = regP.predict(X)
                     F_hat = regF.predict(X)
+
                     P_pred_seqs[(reg_name + ' ' + alg, matcher)] = P_hat
                     F_pred_seqs[(reg_name + ' ' + alg, matcher)] = F_hat
+
                     for corr, conf, time, con, sug, alg_val, p_hat, p, f_hat, f in \
                             zip(match_seqs[matcher],
                                 conf_seqs[matcher],
@@ -241,9 +276,21 @@ for alg in list(alg_matches.keys()):
                                 P_seqs[matcher],
                                 F_pred_seqs[(reg_name + ' ' + alg, matcher)],
                                 F_seqs[matcher]):
-                        df.loc[row_i] = np.array(
-                            [reg_name + ' ' + alg, matcher, corr, conf, time, con, sug, alg_val,
-                             p_hat, p, f_hat, f])
+                        df.loc[row_i] = [
+                            reg_name + ' ' + alg,
+                            matcher,
+                            str(corr),          # tuple → string
+                            float(conf),
+                            float(time),
+                            float(con),
+                            float(sug),
+                            float(alg_val),
+                            float(p_hat),
+                            float(p),
+                            float(f_hat),
+                            float(f),
+                        ]
+
                         row_i += 1
 st = datetime.datetime.fromtimestamp(ts).strftime('%d_%m_%Y_%H_%M')
 df.to_csv('res/eval_raw_' + st + '.csv')
